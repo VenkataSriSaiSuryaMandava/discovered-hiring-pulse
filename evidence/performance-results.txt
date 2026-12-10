@@ -1,0 +1,19 @@
+Command — python3 evidence/verify.py performance
+Machine — Darwin 27.2.0 arm64
+Python — 3.14.1
+Results ready for 2026-12-07.
+Read 25,000 CSV records and found 25,000 application groups.
+25,000 follow-ups across 8 manager drafts.
+0 application groups for office review with 0 exception occurrences.
+Open this file in your browser
+  /var/folders/t5/mz8fjggn3vg13b3c3tcbv7xm0000gp/T/tmp3lruh91m/large/index.html
+  001-manager-1.html — 3,125 application rows
+  002-manager-2.html — 3,125 application rows
+  003-manager-3.html — 3,125 application rows
+  004-manager-4.html — 3,125 application rows
+  005-manager-5.html — 3,125 application rows
+  006-manager-6.html — 3,125 application rows
+  007-manager-7.html — 3,125 application rows
+  008-manager-8.html — 3,125 application rows
+  Office review — 0 groups, 0 issues
+Elapsed CLI and HTML generation — 0.480 seconds

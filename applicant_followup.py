@@ -12,8 +12,10 @@ from pathlib import Path
 _REQUIRED_HEADERS = (
     "Candidate Name", "Email", "Job Title", "Hiring Manager", "Status", "Status Date",
 )
+_MANAGER_IDENTITY_HEADERS = ("Hiring Manager ID", "Hiring Manager Email")
 _RECOGNIZED_HEADERS = {
-    name.casefold(): name for name in (*_REQUIRED_HEADERS, "Application ID")
+    name.casefold(): name
+    for name in (*_REQUIRED_HEADERS, "Application ID", *_MANAGER_IDENTITY_HEADERS)
 }
 
 _ACTIONS = {
@@ -84,6 +86,8 @@ class SourceRecord:
     status_date: str
     parsed_status_date: date | None
     application_id: str
+    hiring_manager_id: str = ""
+    hiring_manager_email: str = ""
 
 
 @dataclass(frozen=True)
@@ -197,6 +201,8 @@ def _read_records(path: str | Path) -> list[SourceRecord]:
             status_date=status_date,
             parsed_status_date=_parse_date(status_date),
             application_id=values.get("Application ID", ""),
+            hiring_manager_id=values.get("Hiring Manager ID", ""),
+            hiring_manager_email=values.get("Hiring Manager Email", ""),
         ))
     return records
 
@@ -227,7 +233,8 @@ def _record_order(record: SourceRecord) -> tuple:
     # Display values come before line numbers so the representative survives input reordering.
     return (
         record.candidate_name, record.email, record.job_title, record.hiring_manager,
-        record.status, record.status_date, record.source_rows,
+        record.status, record.status_date, record.hiring_manager_id, record.hiring_manager_email,
+        record.source_rows,
     )
 
 
@@ -269,6 +276,28 @@ def _manager_mapping(manager_by_job: Mapping[str, str] | None) -> dict[str, str]
         if managers.setdefault(title, manager) != manager:
             raise ValueError(f"Manager routing has conflicting mappings for {job.strip()!r}.")
     return managers
+
+
+def _manager_identity_conflicts(records: list[SourceRecord]) -> dict[str, tuple[str, ...]]:
+    """Find contradictions in the export without assigning ownership from optional fields."""
+    values_by_name: dict[str, dict[str, set[str]]] = defaultdict(lambda: defaultdict(set))
+    for record in records:
+        if not record.hiring_manager:
+            continue
+        for header, value in zip(
+            _MANAGER_IDENTITY_HEADERS, (record.hiring_manager_id, record.hiring_manager_email),
+        ):
+            if value:
+                values_by_name[record.hiring_manager][header].add(value)
+
+    conflicts = {}
+    for name, fields in values_by_name.items():
+        conflicting_fields = tuple(
+            header for header in _MANAGER_IDENTITY_HEADERS if len(fields.get(header, ())) > 1
+        )
+        if conflicting_fields:
+            conflicts[name] = conflicting_fields
+    return conflicts
 
 
 def _record_issues(
@@ -314,17 +343,33 @@ def _review_group(
     managers: list[str],
     reporting_date: date,
     ambiguous_fallbacks: set[tuple[str, str]],
+    manager_conflicts: dict[str, tuple[str, ...]],
 ) -> tuple[Issue, ...]:
     issue_lines: dict[str, list[int]] = defaultdict(list)
+    manager_conflict_fields = set()
+    manager_conflict_lines = []
     for record, manager in zip(records, managers):
         for code in _record_issues(record, manager, reporting_date):
             issue_lines[code].extend(record.source_rows)
         if _fallback_key(record) in ambiguous_fallbacks:
             issue_lines["ambiguous_application_identity"].extend(record.source_rows)
+        if manager in manager_conflicts:
+            manager_conflict_fields.update(manager_conflicts[manager])
+            manager_conflict_lines.extend(record.source_rows)
 
     issues = [
         Issue(code, _ISSUE_MESSAGES[code], tuple(sorted(lines))) for code, lines in issue_lines.items()
     ]
+    if manager_conflict_fields:
+        labels = " and ".join(
+            header for header in _MANAGER_IDENTITY_HEADERS if header in manager_conflict_fields
+        )
+        issues.append(Issue(
+            "ambiguous_manager_identity",
+            f"The same hiring manager name has conflicting {labels} values in this export. "
+            "Confirm ownership in the hiring system before sharing this application.",
+            tuple(sorted(manager_conflict_lines)),
+        ))
     fields = _conflicting_fields(records, managers)
     if fields:
         issues.append(Issue(
@@ -366,6 +411,7 @@ def process_csv(
         raise ValueError("The reporting date must be a calendar date.")
     approved_managers = _manager_mapping(manager_by_job)
     records = _read_records(path)
+    manager_conflicts = _manager_identity_conflicts(records)
     groups, ambiguous_fallbacks = _application_groups(records)
     follow_ups: dict[str, list[FollowUp]] = defaultdict(list)
     exceptions = []
@@ -376,7 +422,7 @@ def process_csv(
             record.hiring_manager or approved_managers.get(record.job_title.casefold(), "")
             for record in members
         ]
-        issues = _review_group(members, managers, reporting_date, ambiguous_fallbacks)
+        issues = _review_group(members, managers, reporting_date, ambiguous_fallbacks, manager_conflicts)
         if issues:
             exceptions.append(ApplicationException(key, members, issues))
             continue

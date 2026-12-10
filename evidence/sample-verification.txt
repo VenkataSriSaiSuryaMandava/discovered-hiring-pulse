@@ -1,0 +1,63 @@
+Command — python3 evidence/verify.py sample
+Python — 3.14.1
+Sample input
+Results ready for 2026-12-07.
+Read 47 CSV records and found 44 application groups.
+24 follow-ups across 2 manager drafts.
+16 application groups for office review with 17 exception occurrences.
+Open this file in your browser
+  /var/folders/t5/mz8fjggn3vg13b3c3tcbv7xm0000gp/T/tmp4wtz1lxr/sample/index.html
+  001-dana-wu.html — 17 application rows
+  002-mike-torres.html — 7 application rows
+  Office review — 16 groups, 17 issues
+  Rows read from the CSV — 47
+  Applications reviewed — 44
+  Identical extra rows skipped — 1
+  Other rows grouped under an existing application — 2
+  Rejected applications — 4
+  Applications requiring no follow-up — 0
+  Missing hiring manager — 10
+  Missing status date — 5
+  Conflicting records — 2
+  Source sample bytes preserved.
+
+Messy synthetic input
+Results ready for 2026-12-07.
+Read 8 CSV records and found 6 application groups.
+2 follow-ups across 2 manager drafts.
+4 application groups for office review with 6 exception occurrences.
+Open this file in your browser
+  /var/folders/t5/mz8fjggn3vg13b3c3tcbv7xm0000gp/T/tmp4wtz1lxr/messy/index.html
+  001-dana.html — 1 application rows
+  002-mike.html — 1 application rows
+  Office review — 4 groups, 6 issues
+  Both applications under the ambiguous manager name were held for private review.
+Error: Malformed CSV near line 2 (unexpected end of data).
+  Escaping, manager separation, and preservation of the earlier bundle verified.
+
+Reproduce from the project folder
+  python3 evidence/verify.py sample
+  python3 -m applicant_followup_cli data/sample.csv --reporting-date 2026-12-07 --output-dir output/sample-demo
+
+The verification script used temporary output folders. The second command
+leaves a bundle to open in a browser and needs a new destination on each run.
+
+Manual browser review previously reported by the user
+  Opened the overview, manager draft, and private office-review page locally.
+  Checked manager report readability and oldest-first presentation.
+  Inspected the copied subject and body content.
+  Checked categorized exception counts and candidate navigation.
+
+The automated report test also verifies oldest-first sorting and stable
+tie-breaking.
+
+Manual Gmail paste check reported by the user
+  Pasted the generated manager email draft into Gmail in Chrome on macOS.
+  The paste preserved the table structure, column headings, background
+  colors, candidate information, follow-up reasons, elapsed days, and
+  suggested actions.
+  No email was sent.
+
+This result covers that browser and email client combination. Other email
+clients, customer usability, first-time setup duration, and customer time
+savings remain unverified.

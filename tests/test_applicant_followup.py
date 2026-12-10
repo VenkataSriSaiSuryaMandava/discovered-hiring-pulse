@@ -17,6 +17,7 @@ HEADERS = (
     "Status Date",
 )
 REPORT_DATE = date(2026, 12, 7)
+IDENTITY_HEADERS = (*HEADERS, "Hiring Manager ID", "Hiring Manager Email")
 SAMPLE = Path(__file__).resolve().parents[1] / "data" / "sample.csv"
 
 
@@ -75,6 +76,72 @@ class ApplicantFollowupTests(unittest.TestCase):
             counts.exception_occurrences,
             sum(len(group.issues) for group in result.exceptions),
         )
+
+    def test_same_manager_name_with_conflicting_ids_holds_all_affected_rows(self):
+        self.write_export([
+            application("One", manager="Pat Lee") | {"Hiring Manager ID": "M-1"},
+            application("Two", manager=" Pat Lee ", status="Rejected") | {"Hiring Manager ID": "M-2"},
+            application("Three", manager="Pat Lee"),
+            application("Unrelated", manager="Dana") | {"Hiring Manager ID": "M-1"},
+        ], IDENTITY_HEADERS)
+        result = process_csv(self.export, REPORT_DATE)
+        self.assertEqual(list(result.by_manager), ["Dana"])
+        self.assertEqual(result.counts.exception_applications, 3)
+        self.assertEqual(result.counts.exception_occurrences, 3)
+        self.assertEqual(
+            {issue.source_rows for group in result.exceptions for issue in group.issues},
+            {(2,), (3,), (4,)},
+        )
+        for group in result.exceptions:
+            issue, = group.issues
+            self.assertEqual(issue.code, "ambiguous_manager_identity")
+            self.assertIn("Hiring Manager ID", issue.message)
+        self.assert_reconciles(result)
+
+    def test_same_manager_name_with_conflicting_emails_is_held(self):
+        self.write_export([
+            application("One", manager="Pat Lee") | {
+                "Hiring Manager ID": "M-1", "Hiring Manager Email": "pat1@example.test",
+            },
+            application("Two", manager="Pat Lee") | {
+                "Hiring Manager ID": "M-1", "Hiring Manager Email": "pat2@example.test",
+            },
+        ], IDENTITY_HEADERS)
+        result = process_csv(self.export, REPORT_DATE)
+        self.assertEqual(result.by_manager, {})
+        self.assertEqual(result.counts.exception_applications, 2)
+        for group in result.exceptions:
+            issue, = group.issues
+            self.assertEqual(issue.code, "ambiguous_manager_identity")
+            self.assertIn("Hiring Manager Email", issue.message)
+        self.assert_reconciles(result)
+
+    def test_consistent_optional_manager_identity_keeps_existing_grouping(self):
+        self.write_export([
+            application("One") | {"Hiring Manager ID": " M-1 ", "Hiring Manager Email": "dana@example.test"},
+            application("Two") | {"Hiring Manager ID": "M-1", "Hiring Manager Email": "dana@example.test"},
+            application("Three") | {"Hiring Manager Email": "dana@example.test"},
+        ], IDENTITY_HEADERS)
+        result = process_csv(self.export, REPORT_DATE)
+        self.assertEqual({app.candidate_name for app in result.by_manager["Dana"]}, {"One", "Two", "Three"})
+        self.assertEqual(result.exceptions, ())
+        self.assert_reconciles(result)
+
+    def test_optional_manager_identity_can_be_absent_and_never_supplies_a_missing_name(self):
+        for headers in (HEADERS, IDENTITY_HEADERS):
+            with self.subTest(headers=headers):
+                self.write_export([application("One"), application("Two")], headers)
+                result = process_csv(self.export, REPORT_DATE)
+                self.assertEqual(len(result.by_manager["Dana"]), 2)
+                self.assertEqual(result.exceptions, ())
+
+        self.write_export([application("No owner", manager="") | {
+            "Hiring Manager ID": "M-1", "Hiring Manager Email": "dana@example.test",
+        }], IDENTITY_HEADERS)
+        result = process_csv(self.export, REPORT_DATE)
+        self.assertEqual(result.by_manager, {})
+        self.assertEqual(result.exceptions[0].issues[0].code, "missing_manager")
+        self.assert_reconciles(result)
 
     def test_sample_matches_approved_baseline(self):
         result = process_csv(SAMPLE, REPORT_DATE)
